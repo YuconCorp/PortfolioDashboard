@@ -194,6 +194,7 @@ $("add").onclick=()=>{const t=$("oT").value.trim();if(!t){$("msg").textContent="
 onhashchange=start;start();
 </script>
 <script>
+const PROXY="https://parqet-pproxy.frijke28.workers.dev/";
 const CLIENT_ID="01a26966-3933-73aa-9c65-1e853525dabe",PQ="https://connect.parqet.com";
 const NAMES=["Wereld","Chips","Netten","Defensie","Kas","BTC","ETH"];
 const KEYS=["IE00B4L5Y983","IE00BMC38736","IE000J80JTL1","IE000YYE6WK5","LU0290358497","BTC","ETH"];
@@ -257,10 +258,10 @@ async function parqet(code,state){
  const saved=JSON.parse(sessionStorage.getItem("pq")||"{}");sessionStorage.removeItem("pq");
  history.replaceState(null,"",redirect());
  if(!saved.v||saved.state!==state)throw Error("de sessie klopt niet, probeer opnieuw");
- const t=await fetch(PQ+"/oauth2/token",{method:"POST",body:new URLSearchParams({grant_type:"authorization_code",client_id:CLIENT_ID,code,redirect_uri:redirect(),code_verifier:saved.v})});
+ const t=await fetch(PROXY+"/oauth2/token",{method:"POST",body:new URLSearchParams({grant_type:"authorization_code",client_id:CLIENT_ID,code,redirect_uri:redirect(),code_verifier:saved.v})});
  if(!t.ok)throw Error("token geweigerd ("+t.status+")");
  const headers={Authorization:"Bearer "+(await t.json()).access_token};
- const get=async p=>{const r=await fetch(PQ+p,{headers});if(!r.ok)throw Error(p+" gaf "+r.status);return r.json()};
+ const get=async p=>{const r=await fetch(PROXY+p,{headers});if(!r.ok)throw Error(p+" gaf "+r.status);return r.json()};
  const pf=await get("/portfolios"),pos={},acts=[];
  for(const p of Array.isArray(pf)?pf:pf.items||pf.portfolios||[]){let next="";
   for(let n=0;n<40;n++){const j=await get(`/portfolios/${p.id||p._id}/activities?limit=500`+(next?"&cursor="+encodeURIComponent(next):""));
