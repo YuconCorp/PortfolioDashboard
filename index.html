@@ -263,12 +263,14 @@ async function parqet(code,state){
  const headers={Authorization:"Bearer "+(await t.json()).access_token};
  const get=async p=>{const r=await fetch(PROXY+p,{headers});if(!r.ok)throw Error(p+" gaf "+r.status);return r.json()};
  const pf=await get("/portfolios"),pos={},acts=[];
- for(const p of Array.isArray(pf)?pf:pf.items||pf.portfolios||[]){let next="";
+ const list=Array.isArray(pf)?pf:Object.values(pf).find(Array.isArray)||[];
+  for(const p of list){let next="";
   for(let n=0;n<40;n++){const j=await get(`/portfolios/${p.id||p._id}/activities?limit=500`+(next?"&cursor="+encodeURIComponent(next):""));
    acts.push(...j.activities);next=j.cursor||j.nextCursor;if(!next)break}}
  acts.sort((a,b)=>a.datetime.localeCompare(b.datetime)).forEach(a=>{
   const id=a.asset?.isin||a.asset?.symbol,s={buy:1,transfer_in:1,sell:-1,transfer_out:-1}[a.type];if(!id||!s)return;
   const p=pos[id]??={sh:0,price:0};p.sh+=s*Math.abs(a.shares);p.price=a.price||p.price});
+ if(!Object.values(pos).some(p=>p.sh>1e-9))throw Error(`geen posities (portefeuilles: ${list.length}, transacties: ${acts.length})`);
  let est=0;
  load(Object.entries(pos).filter(([,p])=>p.sh>1e-9).map(([identifier,p])=>{const close=DATA[identifier]?.at(-1)?.close;if(!close)est++;return{identifier,value:p.sh*(close||p.price)}}));
  $("msg").textContent="Parqet geladen (zonder cash). "+(est?est+" positie(s) geschat met de laatste transactieprijs.":"Gewaardeerd op de laatste slotkoers.");
