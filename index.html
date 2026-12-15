@@ -67,7 +67,7 @@ input[type=number]{width:7.5em}
 </div>
 
 <h2>Kansenradar en markttrends</h2>
-<p class="mute">Momentopname van 12 december 2026. Dit werkt niet vanzelf bij, dus pas status en teksten aan als de markt verandert.</p>
+<p class="mute">Wordt elke dag opnieuw berekend uit de koersen. Het beschrijft het verleden en is geen voorspelling of advies.</p>
 <div id="radar" class="grid"></div>
 
 <h2>Eigen kans toevoegen</h2>
@@ -116,7 +116,7 @@ function render(){
  $("priv").disabled=shared&&D.p;$("limit").value=D.l;
  $("rows").innerHTML=S.map((s,i)=>`<div class="row"><div class="head"><div><b>${s[0]}</b> <span class="mute">${s[1]}</span></div><div class="bar"><label class="money">€ <input type="number" min="0" data-k="a" data-i="${i}" value="${Math.round(D.a[i]*100)/100}"></label><label>doel % <input type="number" min="0" max="100" data-k="t" data-i="${i}" value="${D.t[i]}"></label></div></div><div class="track" aria-hidden="true"><div class="fill" id="w${i}"></div><div class="mark" id="m${i}"></div></div><div id="s${i}"></div></div>`).join("");
  $("other").innerHTML=D.x.length?"<p>Niet ingedeeld en niet meegeteld: "+D.x.map(esc).join(", ")+"</p>":"";
- $("radar").innerHTML=S.map((s,i)=>`<article class="card"><h3>${s[0]}</h3><select data-k="st" data-i="${i}" aria-label="Trendstatus ${s[0]}">${STATUS.map(v=>`<option${v===D.st[i]?" selected":""}>${v}</option>`).join("")}</select><p>${s[4]}</p><p><b>Risico:</b> ${s[5]}</p><p><b>Kans:</b> ${s[6]}</p>${D.o.map((o,j)=>o[0]!==i?"":`<p><b>Eigen kans:</b> ${esc(o[1])}${o[2]?"<br><span class='mute'>Risico: "+esc(o[2])+"</span>":""} <button data-del="${j}">Verwijderen</button></p>`).join("")}</article>`).join("");
+ $("radar").innerHTML=S.map((s,i)=>`<article class="card"><h3>${s[0]}</h3><div id="auto${i}" class="mute">Koersen laden...</div>${D.o.map((o,j)=>o[0]!==i?"":`<p><b>Eigen kans:</b> ${esc(o[1])}${o[2]?"<br><span class='mute'>Risico: "+esc(o[2])+"</span>":""} <button data-del="${j}">Verwijderen</button></p>`).join("")}</article>`).join("");
  drift();
 }
 
@@ -194,8 +194,7 @@ $("add").onclick=()=>{const t=$("oT").value.trim();if(!t){$("msg").textContent="
 onhashchange=start;start();
 </script>
 <script>
-const PROXY="https://parqet-pproxy.frijke28.workers.dev";
-const CLIENT_ID="01a26966-3933-73aa-9c65-1e853525dabe",PQ="https://connect.parqet.com";
+const PROXY="https://parqet-pproxy.frijke28.workers.dev",CLIENT_ID="01a26966-3933-73aa-9c65-1e853525dabe",PQ="https://connect.parqet.com";
 const NAMES=["Wereld","Chips","Netten","Defensie","Kas","BTC","ETH"];
 const KEYS=["IE00B4L5Y983","IE00BMC38736","IE000J80JTL1","IE000YYE6WK5","LU0290358497","BTC","ETH"];
 let DATA={},cur=0,days=365,chart;
@@ -246,6 +245,31 @@ document.addEventListener("click",e=>{const{c,d}=e.target.dataset;
  if(c!==undefined){cur=+c;draw()}
  if(d){days=+d;[...$("range").children].forEach(b=>b.setAttribute("aria-pressed",b===e.target));draw()}});
 
+
+function block(c){
+ const last=c.at(-1).close,a=sma(c,50).at(-1)?.value,b=sma(c,200).at(-1)?.value,y=c.slice(k365(c));
+ if(!a||!b||y.length<30)return{t:"Te weinig data",u:"Er zijn minder dan 200 dagen aan koersen.",r:""};
+ const top=Math.max(...y.map(x=>x.high)),dd=(last/top-1)*100;
+ let peak=0,mdd=0;y.forEach(x=>{peak=Math.max(peak,x.close);mdd=Math.min(mdd,(x.close/peak-1)*100)});
+ const r=y.slice(1).map((x,i)=>Math.log(x.close/y[i].close)),m=r.reduce((p,q)=>p+q,0)/r.length;
+ const vol=Math.sqrt(r.reduce((p,q)=>p+(q-m)**2,0)/r.length*252)*100;
+ const hi=last>a&&last>b,lo=last<a&&last<b;
+ const t=vol<3?"Stabiel":hi?"Positief":lo?(dd<-25?"Sterk gedaald":"Onder druk"):"Gemengd";
+ const u=vol<3?"De koers beweegt nauwelijks. Dat past bij een kasbuffer.":`De koers staat ${hi?"boven":lo?"onder":"tussen"} het gemiddelde van 50 en 200 dagen. ${hi?"Zowel de korte als de lange richting is omhoog.":lo?"Zowel de korte als de lange richting is omlaag.":"Korte en lange richting wijzen niet dezelfde kant op."} De koers staat ${nl(Math.abs(dd),1)}% ${dd<0?"onder":"op"} de jaartop.`;
+ return{t,u,r:`Beweeglijkheid ${nl(vol,0)}% per jaar. Grootste daling in een jaar: ${nl(Math.abs(mdd),0)}%.`};
+}
+async function fillRadar(){
+ const sum=D.a.reduce((p,q)=>p+q,0);
+ for(let i=0;i<S.length;i++){
+  const el=$("auto"+i);if(!el)continue;
+  let c=[];try{c=await candles(KEYS[i])}catch(e){}
+  if(!c.length){el.textContent="Nog geen koersdata. ETF-koersen komen uit data.json, dat de workflow maakt.";continue}
+  const x=block(c),w=sum?D.a[i]/sum*100:null,d=w===null?"":" In jouw portefeuille: "+pct(w)+" bij een doel van "+pct(D.t[i])+".";
+  const cls=/Positief|Stabiel/.test(x.t)?"under":/Onder|Sterk/.test(x.t)?"over":"";
+  el.innerHTML=`<b class="${cls}">${x.t}</b><p>${x.u}</p><p>${x.r}${d}</p>`;
+ }
+}
+const _render=render;render=function(){_render();fillRadar()};
 const rand=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const redirect=()=>location.origin+location.pathname;
 $("pq").onclick=async()=>{
@@ -264,7 +288,7 @@ async function parqet(code,state){
  const get=async p=>{const r=await fetch(PROXY+p,{headers});if(!r.ok)throw Error(p+" gaf "+r.status);return r.json()};
  const pf=await get("/portfolios"),pos={},acts=[];
  const list=Array.isArray(pf)?pf:Object.values(pf).find(Array.isArray)||[];
-  for(const p of list){let next="";
+ for(const p of list){let next="";
   for(let n=0;n<40;n++){const j=await get(`/portfolios/${p.id||p._id}/activities?limit=500`+(next?"&cursor="+encodeURIComponent(next):""));
    acts.push(...j.activities);next=j.cursor||j.nextCursor;if(!next)break}}
  acts.sort((a,b)=>a.datetime.localeCompare(b.datetime)).forEach(a=>{
@@ -279,7 +303,7 @@ async function parqet(code,state){
  try{const r=await fetch("data.json",{cache:"no-store"});if(r.ok)DATA=await r.json()}catch(e){}
  const q=new URLSearchParams(location.search);
  if(q.has("code")){await start();try{await parqet(q.get("code"),q.get("state"))}catch(e){$("msg").textContent="Parqet koppelen mislukt: "+e.message+". Gebruik zo nodig de CSV-import."}}
- draw();
+ draw();fillRadar();
 })();
 </script>
 </body>
