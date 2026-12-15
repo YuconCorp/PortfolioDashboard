@@ -70,13 +70,6 @@ input[type=number]{width:7.5em}
 <p class="mute">Wordt elke dag opnieuw berekend uit de koersen. Het beschrijft het verleden en is geen voorspelling of advies.</p>
 <div id="radar" class="grid"></div>
 
-<h2>Eigen kans toevoegen</h2>
-<div class="card bar">
- <select id="oS" aria-label="Blok"></select>
- <input id="oT" placeholder="Jouw kans en waarom nu" size="30" aria-label="Kans">
- <input id="oR" placeholder="Belangrijkste risico" aria-label="Risico">
- <button id="add">Kans toevoegen</button>
-</div>
 <p class="mute">Zet nooit rekeningnummers, IBAN's of ruwe transacties in een openbare repository of link.</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
@@ -116,7 +109,7 @@ function render(){
  $("priv").disabled=shared&&D.p;$("limit").value=D.l;
  $("rows").innerHTML=S.map((s,i)=>`<div class="row"><div class="head"><div><b>${s[0]}</b> <span class="mute">${s[1]}</span></div><div class="bar"><label class="money">€ <input type="number" min="0" data-k="a" data-i="${i}" value="${Math.round(D.a[i]*100)/100}"></label><label>doel % <input type="number" min="0" max="100" data-k="t" data-i="${i}" value="${D.t[i]}"></label></div></div><div class="track" aria-hidden="true"><div class="fill" id="w${i}"></div><div class="mark" id="m${i}"></div></div><div id="s${i}"></div></div>`).join("");
  $("other").innerHTML=D.x.length?"<p>Niet ingedeeld en niet meegeteld: "+D.x.map(esc).join(", ")+"</p>":"";
- $("radar").innerHTML=S.map((s,i)=>`<article class="card"><h3>${s[0]}</h3><div id="auto${i}" class="mute">Koersen laden...</div>${D.o.map((o,j)=>o[0]!==i?"":`<p><b>Eigen kans:</b> ${esc(o[1])}${o[2]?"<br><span class='mute'>Risico: "+esc(o[2])+"</span>":""} <button data-del="${j}">Verwijderen</button></p>`).join("")}</article>`).join("");
+ $("radar").innerHTML=S.map((s,i)=>`<article class="card"><h3>${s[0]}</h3><div id="auto${i}" class="mute">Koersen laden...</div></article>`).join("");
  drift();
 }
 
@@ -181,7 +174,6 @@ async function start(){
 document.addEventListener("input",e=>{const{k,i}=e.target.dataset;
  if(k){D[k][i]=k=="st"?e.target.value:Math.max(0,Number(e.target.value)||0);if(k!="st")drift();save()}
  if(e.target.id=="limit"){D.l=Number(e.target.value)||5;drift();save()}});
-document.addEventListener("click",e=>{const j=e.target.dataset.del;if(j!==undefined){D.o.splice(j,1);render();save()}});
 $("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;
  try{const t=await f.text();if(/\.json$/i.test(f.name)){const j=JSON.parse(t);load(Array.isArray(j)?j:j.activities||j.holdings)}else load(csv(t))}
  catch(err){$("msg").textContent="Dit bestand kon ik niet lezen. Nodig: identifier of isin, met value, of met type, shares en price."}
@@ -189,8 +181,6 @@ $("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;
 $("sample").onclick=sample;$("share").onclick=share;
 $("priv").onclick=()=>{D.p=D.p?0:1;$("link").hidden=true;render();save()};
 $("reset").onclick=()=>{$("link").hidden=true;const was=shared;history.replaceState(null,"",location.pathname);if(was){$("msg").textContent="Terug naar je eigen gegevens.";return start()}D=fresh();$("msg").textContent="Voorbeeldverdeling hersteld.";$("link").hidden=true;render();save()};
-$("oS").innerHTML=S.map((s,i)=>`<option value="${i}">${s[0]}</option>`).join("");
-$("add").onclick=()=>{const t=$("oT").value.trim();if(!t){$("msg").textContent="Vul eerst je kans in.";$("oT").focus();return}D.o.push([+$("oS").value,t,$("oR").value.trim()]);$("oT").value=$("oR").value="";render();save()};
 onhashchange=start;start();
 </script>
 <script>
