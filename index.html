@@ -79,7 +79,7 @@ input[type=number]{width:7.5em}
 <div id="radar" class="grid"></div>
 
 <p class="mute">Zet nooit rekeningnummers, IBAN's of ruwe transacties in een openbare repository of link.</p>
-<p class="mute">Versie 17-12 C: toont Parqet-transactieregels onder elke positie.</p>
+<p class="mute">Versie 17-12 D: toont Parqet-transactieregels en ruwe Parqet-data onder elke positie.</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <script>
@@ -316,7 +316,7 @@ function renderHold(){
  $("hsum").innerHTML=`<div class="big money">${eur(tot)}</div><p class="${res>=0?"under":"over"}"><b>${res>=0?"+":""}${pct(rp)}</b><span class="money"> (${eur(res)})</span> <span class="mute">ten opzichte van wat je inlegde</span></p>`;
  $("hold").innerHTML=HOLD.slice().sort((a,b)=>val(b)-val(a)).map(h=>{
   const v=val(h),r=h.cost?(v/h.cost-1)*100:0;
-  return `<button class="hrow" data-h="${esc(h.id)}"><span><b>${esc(h.name)}</b><br><span class="mute">${esc(h.isin||h.id)}, ${nl(h.sh,4)} stuks${h.last==null?", geschat (laatste transactieprijs € "+nl(h.price,2)+")":", koers € "+nl(h.last,2)+" via "+esc(h.sym)}</span>${(h.acts||[]).map(x=>`<br><span class="mute">Parqet: ${esc(x.d)} ${esc(x.t)}, stuks ${esc(x.s)}, prijs ${esc(x.p)}, bedrag ${esc(x.m??"-")}</span>`).join("")}</span><span style="text-align:right"><span class="money">${eur(v)}<br></span><b class="${r>=0?"under":"over"}">${r>=0?"+":""}${pct(r)}</b><br><span class="mute">${pct(tot?v/tot*100:0)} van totaal</span></span></button>`}).join("");
+  return `<button class="hrow" data-h="${esc(h.id)}"><span><b>${esc(h.name)}</b><br><span class="mute">${esc(h.isin||h.id)}, ${nl(h.sh,4)} stuks${h.last==null?", geschat (laatste transactieprijs € "+nl(h.price,2)+")":", koers € "+nl(h.last,2)+" via "+esc(h.sym)}</span>${(h.acts||[]).map(x=>`<br><span class="mute">Parqet: ${esc(x.d)} ${esc(x.t)}, stuks ${esc(x.s)}, prijs ${esc(x.p)}, bedrag ${esc(x.m??"-")}<br>ruw: ${esc(x.j)}</span>`).join("")}</span><span style="text-align:right"><span class="money">${eur(v)}<br></span><b class="${r>=0?"under":"over"}">${r>=0?"+":""}${pct(r)}</b><br><span class="mute">${pct(tot?v/tot*100:0)} van totaal</span></span></button>`}).join("");
 }
 const actsHtml=id=>{const a=HOLD.find(x=>x.id===id)?.acts||[];return a.length?`<p><b>Transacties uit Parqet</b></p>`+a.map(x=>`<p class="mute">${esc(x.d)}: ${esc(x.t)}, stuks ${esc(x.s)}, prijs ${esc(x.p)}, bedrag ${esc(x.m??"-")}</p>`).join(""):""};
 function showHold(id){
@@ -351,7 +351,7 @@ async function parqet(code,state){
  acts.sort((a,b)=>a.datetime.localeCompare(b.datetime)).forEach(a=>{
   const id=a.asset?.isin||a.asset?.symbol,s={buy:1,transfer_in:1,sell:-1,transfer_out:-1}[a.type];if(!id||!s)return;
   const p=P[id]??={id,isin:a.asset?.isin||"",name:a.asset?.name||id,sh:0,cost:0,price:0,acts:[]},n=Math.abs(a.shares),px=a.price||p.price;
-  p.acts.push({d:String(a.datetime).slice(0,10),t:a.type,s:a.shares,p:a.price,m:a.amount});
+  p.acts.push({d:String(a.datetime).slice(0,10),t:a.type,s:a.shares,p:a.price,m:a.amount,j:JSON.stringify(a,(k,v)=>/^(id|_id|portfolioId|holdingId|externalId|accountId|subAccountId)$/i.test(k)?undefined:v)});
   if(s>0){p.sh+=n;p.cost+=n*px}else{const avg=p.sh?p.cost/p.sh:0;p.cost-=Math.min(n,p.sh)*avg;p.sh=Math.max(0,p.sh-n)}
   p.price=px});
  HOLD=Object.values(P).filter(p=>p.sh>1e-9);
