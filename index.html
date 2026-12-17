@@ -29,6 +29,7 @@ input[type=number]{width:7.5em}
 .privacy .money{display:none}
 #chart{height:340px}
 #price{font-size:2.2rem;font-weight:700;letter-spacing:-.03em}
+.big{font-size:2.8rem;font-weight:700;letter-spacing:-.04em}.hrow{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;background:none;border-radius:0;border-bottom:1px solid var(--line);padding:14px 0;font-weight:400}
 #msg{min-height:1.5em}#link{width:100%}
 </style>
 </head>
@@ -49,6 +50,13 @@ input[type=number]{width:7.5em}
  <p id="msg" class="mute" role="status"></p>
  <input id="link" readonly hidden aria-label="Deellink">
 </div>
+
+<h2>Mijn portefeuille</h2>
+<div id="hsum"></div>
+<div id="hold" class="mute">Verbind met Parqet om je posities te zien.</div>
+<div class="bar"><button id="hrefresh">Koersen vernieuwen</button><button id="hclear">Posities wissen uit deze browser</button></div>
+<p class="mute">Posities komen uit je Parqet-transacties en blijven in je eigen browser bewaard. Koersen komen via je Worker van Yahoo Finance (onofficieel en vertraagd). Ingelegd is aankoopwaarde zonder kosten en belasting, en zonder cash. Tik op een positie voor candles en trend.</p>
+<div id="hchart"></div><div id="hnote"></div>
 
 <h2>Koersen en trend</h2>
 <div class="bar" id="tabs"></div>
@@ -268,6 +276,62 @@ $("pq").onclick=async()=>{
  const code_challenge=b64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v))));
  location.href=PQ+"/oauth2/authorize?"+new URLSearchParams({client_id:CLIENT_ID,redirect_uri:redirect(),response_type:"code",scope:"portfolio:read",code_challenge,code_challenge_method:"S256",state});
 };
+let HOLD=[],HC={},hchart;
+const val=h=>h.sh*(h.last??h.price);
+const saveHold=()=>{try{localStorage.setItem("hold",JSON.stringify(HOLD))}catch(e){}};
+const yget=async p=>{const r=await fetch(PROXY+p);if(!r.ok)throw Error("koersen "+r.status);return r.json()};
+async function ycandles(sym){
+ const j=await yget(`/yahoo/chart/${encodeURIComponent(sym)}?range=2y&interval=1d`),r=j.chart?.result?.[0];
+ if(!r)throw Error("geen data");const q=r.indicators.quote[0],m={};
+ r.timestamp.forEach((t,i)=>{if(q.close[i]==null||q.open[i]==null)return;const d=new Date(t*1000).toISOString().slice(0,10);m[d]={time:d,open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i]}});
+ return{c:Object.values(m),cur:r.meta.currency};
+}
+const FX={EUR:1};
+async function fx(cur){
+ if(cur in FX)return FX[cur];
+ const m={USD:["EURUSD=X",1],GBP:["EURGBP=X",1],GBp:["EURGBP=X",100],CHF:["EURCHF=X",1]}[cur];
+ if(!m)return FX[cur]=null;
+ return FX[cur]=1/((await ycandles(m[0])).c.at(-1).close*m[1]);
+}
+async function resolve(h){
+ const tries=h.sym?[h.sym]:[];
+ if(!h.sym){
+  if(!h.isin)tries.push(h.id+"-EUR",h.id);
+  else{const j=await yget("/yahoo/search?q="+encodeURIComponent(h.isin));
+   const rank=s=>/\.(DE|AS|F|PA|MI)$/.test(s)?0:1;
+   (j.quotes||[]).filter(x=>x.symbol&&x.quoteType!=="CRYPTOCURRENCY").sort((a,b)=>rank(a.symbol)-rank(b.symbol)).slice(0,3).forEach(x=>tries.push(x.symbol))}}
+ for(const s of tries){try{const r=await ycandles(s),f=await fx(r.cur);
+  if(f&&r.c.length){r.c.forEach(x=>{for(const k of["open","high","low","close"])x[k]*=f});return{sym:s,c:r.c}}}catch(e){}}
+ return null;
+}
+async function prices(){
+ await Promise.all(HOLD.map(async h=>{
+  try{const r=await resolve(h);if(!r)return;h.sym=r.sym;h.last=r.c.at(-1).close;HC[h.id]=r.c;DATA[h.id]??=r.c}catch(e){}}));
+}
+function syncBlocks(){try{load(HOLD.map(h=>({identifier:h.id,value:val(h)})))}catch(e){}}
+function renderHold(){
+ if(!HOLD.length){$("hold").textContent="Verbind met Parqet om je posities te zien.";$("hsum").innerHTML="";return}
+ const tot=HOLD.reduce((a,h)=>a+val(h),0),cost=HOLD.reduce((a,h)=>a+h.cost,0),res=tot-cost,rp=cost?res/cost*100:0;
+ $("hsum").innerHTML=`<div class="big money">${eur(tot)}</div><p class="${res>=0?"under":"over"}"><b>${res>=0?"+":""}${pct(rp)}</b><span class="money"> (${eur(res)})</span> <span class="mute">ten opzichte van wat je inlegde</span></p>`;
+ $("hold").innerHTML=HOLD.slice().sort((a,b)=>val(b)-val(a)).map(h=>{
+  const v=val(h),r=h.cost?(v/h.cost-1)*100:0;
+  return `<button class="hrow" data-h="${esc(h.id)}"><span><b>${esc(h.name)}</b><br><span class="mute">${esc(h.isin||h.id)}, ${nl(h.sh,4)} stuks${h.last==null?", geschat":""}</span></span><span style="text-align:right"><span class="money">${eur(v)}<br></span><b class="${r>=0?"under":"over"}">${r>=0?"+":""}${pct(r)}</b><br><span class="mute">${pct(tot?v/tot*100:0)} van totaal</span></span></button>`}).join("");
+}
+function showHold(id){
+ const c=HC[id],el=$("hchart");hchart?.remove();hchart=null;el.innerHTML="";
+ if(!c?.length||!window.LightweightCharts){el.style.height="auto";el.innerHTML='<p class="mute">Geen koersdata voor deze positie (zoek hem op Yahoo Finance of vernieuw de koersen).</p>';$("hnote").innerHTML="";return}
+ el.style.height="320px";
+ const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(),up=css("--under"),dn=css("--over");
+ hchart=LightweightCharts.createChart(el,{autoSize:true,layout:{background:{color:"transparent"},textColor:css("--mute")},grid:{vertLines:{visible:false},horzLines:{color:css("--line")}},rightPriceScale:{borderVisible:false},timeScale:{borderVisible:false}});
+ const v=c.slice(-250);
+ hchart.addCandlestickSeries({upColor:up,downColor:dn,wickUpColor:up,wickDownColor:dn,borderVisible:false}).setData(v);
+ for(const[n,color]of[[50,"#3b82f6"],[200,"#f59e0b"]])hchart.addLineSeries({color,lineWidth:1,priceLineVisible:false,lastValueVisible:false}).setData(sma(c,n).filter(p=>p.time>=v[0].time));
+ hchart.timeScale().fitContent();
+ $("hnote").innerHTML=analyse(c);
+}
+document.addEventListener("click",e=>{const b=e.target.closest(".hrow");if(b)showHold(b.dataset.h)});
+$("hrefresh").onclick=async()=>{$("msg").textContent="Koersen vernieuwen...";await prices();saveHold();renderHold();syncBlocks();$("msg").textContent="Koersen vernieuwd."};
+$("hclear").onclick=()=>{HOLD=[];HC={};try{localStorage.removeItem("hold")}catch(e){}hchart?.remove();$("hchart").innerHTML="";$("hnote").innerHTML="";renderHold()};
 async function parqet(code,state){
  const saved=JSON.parse(sessionStorage.getItem("pq")||"{}");sessionStorage.removeItem("pq");
  history.replaceState(null,"",redirect());
@@ -281,18 +345,25 @@ async function parqet(code,state){
  for(const p of list){let next="";
   for(let n=0;n<40;n++){const j=await get(`/portfolios/${p.id||p._id}/activities?limit=500`+(next?"&cursor="+encodeURIComponent(next):""));
    acts.push(...j.activities);next=j.cursor||j.nextCursor;if(!next)break}}
+ const P={};
  acts.sort((a,b)=>a.datetime.localeCompare(b.datetime)).forEach(a=>{
   const id=a.asset?.isin||a.asset?.symbol,s={buy:1,transfer_in:1,sell:-1,transfer_out:-1}[a.type];if(!id||!s)return;
-  const p=pos[id]??={sh:0,price:0};p.sh+=s*Math.abs(a.shares);p.price=a.price||p.price});
- if(!Object.values(pos).some(p=>p.sh>1e-9))throw Error(`geen posities (portefeuilles: ${list.length}, transacties: ${acts.length})`);
- let est=0;
- load(Object.entries(pos).filter(([,p])=>p.sh>1e-9).map(([identifier,p])=>{const close=DATA[identifier]?.at(-1)?.close;if(!close)est++;return{identifier,value:p.sh*(close||p.price)}}));
- $("msg").textContent="Parqet geladen (zonder cash). "+(est?est+" positie(s) geschat met de laatste transactieprijs.":"Gewaardeerd op de laatste slotkoers.");
+  const p=P[id]??={id,isin:a.asset?.isin||"",name:a.asset?.name||id,sh:0,cost:0,price:0},n=Math.abs(a.shares),px=a.price||p.price;
+  if(s>0){p.sh+=n;p.cost+=n*px}else{const avg=p.sh?p.cost/p.sh:0;p.cost-=Math.min(n,p.sh)*avg;p.sh=Math.max(0,p.sh-n)}
+  p.price=px});
+ HOLD=Object.values(P).filter(p=>p.sh>1e-9);
+ if(!HOLD.length)throw Error(`geen posities (portefeuilles: ${list.length}, transacties: ${acts.length})`);
+ $("msg").textContent="Parqet geladen (zonder cash). Koersen ophalen...";
+ await prices();saveHold();renderHold();syncBlocks();
+ const miss=HOLD.filter(h=>h.last==null).length;
+ $("msg").textContent="Parqet geladen (zonder cash). "+(miss?miss+" positie(s) geschat met de laatste transactieprijs.":"Alles gewaardeerd op de laatste slotkoers.");
 }
 (async()=>{
  try{const r=await fetch("data.json",{cache:"no-store"});if(r.ok)DATA=await r.json()}catch(e){}
  const q=new URLSearchParams(location.search);
  if(q.has("code")){await start();try{await parqet(q.get("code"),q.get("state"))}catch(e){$("msg").textContent="Parqet koppelen mislukt: "+e.message+". Gebruik zo nodig de CSV-import."}}
+ if(!q.has("code")&&!/^#state=/.test(location.hash)){try{HOLD=JSON.parse(localStorage.getItem("hold")||"[]")}catch(e){}
+  if(HOLD.length){renderHold();await prices();renderHold();syncBlocks();saveHold()}}
  draw();fillRadar();
 })();
 </script>
